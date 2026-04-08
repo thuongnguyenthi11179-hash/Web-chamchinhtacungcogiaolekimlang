@@ -1,0 +1,168 @@
+import React, { useState, useEffect, useRef } from "react";
+import { 
+  Star, Volume2, FileText, RotateCcw, CheckCircle2, BookOpen, 
+  Camera, Upload, Languages, Sparkles, Loader2, X, User, HelpCircle 
+} from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+import confetti from "canvas-confetti";
+import { GoogleGenAI, Modality, Type } from "@google/genai";
+import { 
+  Document, Packer, Paragraph, TextRun, HeadingLevel, Table, 
+  TableRow, TableCell, WidthType, AlignmentType, ShadingType 
+} from "docx";
+import { saveAs } from "file-saver";
+
+// --- CẤU HÌNH AI ---
+// Bạn cần tạo file .env và thêm VITE_GEMINI_API_KEY=mã_của_bạn
+const genAI = new GoogleGenAI({ apiKey: import.meta.env.VITE_GEMINI_API_KEY || "" });
+
+// --- TIỆN ÍCH ---
+function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+// --- LOGIC CHƠI NHẠC (PCM) ---
+async function playPCM(base64Data: string) {
+  try {
+    const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const binaryString = window.atob(base64Data);
+    const bytes = new Uint8Array(binaryString.length);
+    for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
+    const bufferLength = Math.floor(bytes.length / 2);
+    const int16Data = new Int16Array(bytes.buffer, 0, bufferLength);
+    const float32Data = new Float32Array(bufferLength);
+    for (let i = 0; i < bufferLength; i++) float32Data[i] = int16Data[i] / 32768.0;
+    const audioBuffer = audioContext.createBuffer(1, float32Data.length, 24000);
+    audioBuffer.getChannelData(0).set(float32Data);
+    const source = audioContext.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(audioContext.destination);
+    source.start();
+    return { source, audioContext };
+  } catch (e) { return null; }
+}
+
+// --- THÀNH PHẦN GIAO DIỆN CHÍNH ---
+export default function App() {
+  const [view, setView] = useState<"home" | "result">("home");
+  const [isLoading, setIsLoading] = useState(false);
+  const [result, setResult] = useState<any>(null);
+  const [studentName, setStudentName] = useState("");
+  const [audioBase64, setAudioBase64] = useState("");
+  const [textInput, setTextInput] = useState("");
+
+  // Hàm chấm bài
+  const handleAnalyze = async () => {
+    if (!textInput.trim()) return;
+    setIsLoading(true);
+    try {
+      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+      const prompt = `Bạn là cô giáo tiểu học Lê Kim Lăng. Hãy chấm bài chính tả này: "${textInput}". Trả về JSON có: originalText, correctedText, stars (1-5), comment, highlights (mảng các lỗi).`;
+      const aiRes = await model.generateContent(prompt);
+      const data = JSON.parse(aiRes.response.text().replace(/```json|```/g, ""));
+      
+      setResult(data);
+      setView("result");
+      confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+    } catch (e) {
+      alert("Lỗi kết nối AI. Hãy kiểm tra API Key!");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Hàm tải file Word
+  const downloadDocx = async () => {
+    const doc = new Document({
+      sections: [{
+        children: [
+          new Paragraph({ text: "KẾT QUẢ CHẤM BÀI - TIỂU HỌC LÊ KIM LĂNG", heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER }),
+          new Paragraph({ text: `Học sinh: ${studentName || "Chưa nhập tên"}`, bold: true }),
+          new Paragraph({ text: `Đánh giá: ${result.stars}/5 sao` }),
+          new Paragraph({ text: `Nhận xét của cô: ${result.comment}`, italics: true }),
+          new Paragraph({ text: "Nội dung bài viết:", heading: HeadingLevel.HEADING_2 }),
+          new Paragraph({ text: result.correctedText }),
+        ]
+      }]
+    });
+    const blob = await Packer.toBlob(doc);
+    saveAs(blob, `bai-cham-${studentName || "hoc-sinh"}.docx`);
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* Header */}
+      <header className="bg-white p-4 shadow-sm flex justify-between items-center sticky top-0 z-50">
+        <div className="flex items-center gap-2">
+          <BookOpen className="text-orange-500" />
+          <h1 className="font-bold text-lg">Tiểu học Lê Kim Lăng</h1>
+        </div>
+        <div className="flex items-center gap-2 bg-orange-50 px-3 py-1 rounded-full">
+          <User size={16} className="text-orange-500" />
+          <input 
+            value={studentName} 
+            onChange={e => setStudentName(e.target.value)}
+            placeholder="Tên học sinh..." 
+            className="bg-transparent outline-none text-sm font-bold w-32"
+          />
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto p-6">
+        <AnimatePresence mode="wait">
+          {view === "home" ? (
+            <motion.div key="home" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 text-center">
+              <h2 className="text-2xl font-black text-gray-800">Cô giáo AI chấm chính tả siêu tốc!</h2>
+              <textarea 
+                value={textInput}
+                onChange={e => setTextInput(e.target.value)}
+                className="w-full h-64 p-6 bg-white rounded-3xl border-2 border-orange-100 shadow-inner text-lg outline-none focus:border-orange-500 transition-all"
+                placeholder="Dán bài viết của em vào đây để cô chấm nhé..."
+              />
+              <button 
+                onClick={handleAnalyze}
+                disabled={isLoading || !textInput.trim()}
+                className="w-full py-5 bg-orange-500 text-white rounded-2xl font-bold text-xl shadow-lg hover:scale-[1.02] active:scale-95 transition-all disabled:opacity-50"
+              >
+                {isLoading ? "Đang chấm bài..." : "Bắt đầu chấm bài"}
+              </button>
+            </motion.div>
+          ) : (
+            <motion.div key="result" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="space-y-8">
+              <div className="bg-white p-8 rounded-3xl shadow-xl border border-gray-100 text-center">
+                <div className="flex justify-center gap-2 mb-4">
+                  {[...Array(5)].map((_, i) => (
+                    <Star key={i} size={48} className={i < result.stars ? "fill-yellow-400 text-yellow-400" : "text-gray-200"} />
+                  ))}
+                </div>
+                <div className="bg-blue-50 p-6 rounded-2xl mb-6 italic text-blue-800 text-lg">"{result.comment}"</div>
+                
+                <div className="grid md:grid-cols-2 gap-6 text-left">
+                  <div className="p-4 bg-gray-50 rounded-xl border">
+                    <h4 className="font-bold text-orange-500 mb-2">Bài của em:</h4>
+                    <p className="whitespace-pre-wrap">{result.originalText}</p>
+                  </div>
+                  <div className="p-4 bg-green-50 rounded-xl border border-green-100">
+                    <h4 className="font-bold text-green-600 mb-2">Bài cô đã sửa:</h4>
+                    <p className="whitespace-pre-wrap font-bold">{result.correctedText}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex gap-4 justify-center">
+                <button onClick={downloadDocx} className="flex items-center gap-2 px-8 py-4 bg-blue-600 text-white rounded-2xl font-bold shadow-lg">
+                  <FileText size={22} /> Tải file Word (.docx)
+                </button>
+                <button onClick={() => setView("home")} className="flex items-center gap-2 px-8 py-4 bg-orange-500 text-white rounded-2xl font-bold shadow-lg">
+                  <RotateCcw size={22} /> Làm bài mới
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+    </div>
+  );
+}
