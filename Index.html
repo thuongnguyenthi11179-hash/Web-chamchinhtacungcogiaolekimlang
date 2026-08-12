@@ -166,3 +166,26 @@ export default function App() {
     </div>
   );
 }
+<button onclick="downloadResult()">📥 Tải kết quả</button>
+
+<script>
+function downloadResult() {
+  let content = document.getElementById("inputText").value;
+  let blob = new Blob([content], { type: "text/plain" });
+
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "bai_lam.txt";
+  a.click();
+}
+</script>
+                <button onclick="speak()">🔊 Nghe cô giáo</button>
+
+<script>
+function speak() {
+  let msg = new SpeechSynthesisUtterance("Con làm tốt lắm, cố gắng thêm nhé!");
+
+  msg.lang = "vi-VN"; // tiếng Việt
+  speechSynthesis.speak(msg);
+}
+</script>
